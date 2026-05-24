@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>PO Checker</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+
+<style>
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    background:black;
+    overflow:hidden;
+    font-family:Arial,sans-serif;
+}
+
+/* camera */
+
+#scanner-container{
+
+    position:fixed;
+    inset:0;
+
+    overflow:hidden;
+}
+
+#scanner-container video{
+
+    width:100%;
+    height:100%;
+
+    object-fit:cover;
+}
+
+/* overlay */
+
+.overlay{
+
+    position:fixed;
+    inset:0;
+
+    display:flex;
+    justify-content:center;
+    align-items:center;
+
+    pointer-events:none;
+}
+
+.scan-box{
+
+    width:88%;
+    height:170px;
+
+    position:relative;
+}
+
+.corner{
+
+    position:absolute;
+
+    width:60px;
+    height:60px;
+
+    border-color:#7CFC00;
+    border-style:solid;
+    border-width:0;
+}
+
+.tl{
+    top:0;
+    left:0;
+    border-top-width:6px;
+    border-left-width:6px;
+}
+
+.tr{
+    top:0;
+    right:0;
+    border-top-width:6px;
+    border-right-width:6px;
+}
+
+.bl{
+    bottom:0;
+    left:0;
+    border-bottom-width:6px;
+    border-left-width:6px;
+}
+
+.br{
+    bottom:0;
+    right:0;
+    border-bottom-width:6px;
+    border-right-width:6px;
+}
+
+.scan-line{
+
+    position:absolute;
+
+    top:50%;
+    left:0;
+
+    width:100%;
+    height:3px;
+
+    background:red;
+
+    transform:translateY(-50%);
+}
+
+/* bottom */
+
+.bottom{
+
+    position:fixed;
+
+    bottom:0;
+
+    width:100%;
+
+    padding:18px;
+
+    display:flex;
+    flex-direction:column;
+
+    gap:10px;
+
+    background:linear-gradient(
+        transparent,
+        rgba(0,0,0,0.92)
+    );
+}
+
+#status{
+
+    color:white;
+    text-align:center;
+
+    font-size:22px;
+    font-weight:bold;
+}
+
+#preview{
+
+    color:#ffeaa7;
+    text-align:center;
+
+    font-size:18px;
+}
+
+#result{
+
+    color:white;
+    text-align:center;
+
+    font-size:16px;
+}
+
+/* buttons */
+
+button{
+
+    border:none;
+    border-radius:18px;
+
+    padding:18px;
+
+    font-size:22px;
+    font-weight:bold;
+}
+
+#scanBtn{
+
+    background:#00b894;
+    color:white;
+}
+
+#flashBtn{
+
+    background:#fdcb6e;
+}
+
+#summaryBtn{
+
+    background:#0984e3;
+    color:white;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="scanner-container"></div>
+
+<div class="overlay">
+
+    <div class="scan-box">
+
+        <div class="corner tl"></div>
+        <div class="corner tr"></div>
+        <div class="corner bl"></div>
+        <div class="corner br"></div>
+
+        <div class="scan-line"></div>
+
+    </div>
+
+</div>
+
+<div class="bottom">
+
+    <div id="status">
+        รอยิงใบงาน
+    </div>
+
+    <div id="preview">
+        กำลังค้นหาบาร์โค้ด...
+    </div>
+
+    <div id="result">
+        พร้อมใช้งาน
+    </div>
+
+    <button id="scanBtn">
+        🔴 กดยิง
+    </button>
+
+    <button id="flashBtn">
+        🔦 เปิดแฟลช
+    </button>
+
+</div>
+
+<script>
+
+/* data */
+
+let currentDetectedCode = "";
+
+let currentWork = null;
+
+let lastCommittedCode = "";
+
+let flashOn = false;
+
+let streamTrack = null;
+
+/* UI */
+
+const preview =
+document.getElementById("preview");
+
+const result =
+document.getElementById("result");
+
+const status =
+document.getElementById("status");
+
+/* start scanner */
+
+Quagga.init({
+
+    inputStream:{
+
+        type:"LiveStream",
+
+        target:
+        document.querySelector(
+            '#scanner-container'
+        ),
+
+        constraints:{
+
+            facingMode:"environment",
+
+            width:1920,
+            height:1080
+        }
+    },
+
+    locator:{
+        patchSize:"large",
+        halfSample:false
+    },
+
+    numOfWorkers:4,
+
+    decoder:{
+
+        readers:[
+            "code_128_reader",
+            "ean_reader",
+            "ean_8_reader"
+        ]
+    },
+
+    locate:true
+
+},
+
+function(err){
+
+    if(err){
+
+        console.log(err);
+
+        alert("เปิดกล้องไม่สำเร็จ");
+
+        return;
+    }
+
+    Quagga.start();
+
+    const track =
+    Quagga.CameraAccess
+    .getActiveTrack();
+
+    streamTrack = track;
+});
+
+/* realtime detect */
+
+Quagga.onDetected((data)=>{
+
+    const code =
+    data.codeResult.code;
+
+    currentDetectedCode = code;
+
+    preview.innerHTML = code;
+});
+
+/* manual confirm */
+
+document.getElementById("scanBtn")
+.addEventListener("click",()=>{
+
+    if(!currentDetectedCode){
+
+        result.innerHTML =
+        "❌ ยังไม่พบบาร์โค้ด";
+
+        return;
+    }
+
+    // กันยิงซ้ำ
+
+    if(
+        currentDetectedCode
+        ===
+        lastCommittedCode
+    ){
+
+        result.innerHTML =
+        "⚠️ ยิงซ้ำ";
+
+        navigator.vibrate?.(200);
+
+        return;
+    }
+
+    lastCommittedCode =
+    currentDetectedCode;
+
+    setTimeout(()=>{
+
+        lastCommittedCode = "";
+
+    },1200);
+
+    const code =
+    currentDetectedCode;
+
+    // ใบงาน
+
+    if(currentWork === null){
+
+        currentWork = code;
+
+        status.innerHTML =
+        "รอยิงแท็ก";
+
+        result.innerHTML = `
+            📄 ${code}
+        `;
+
+        navigator.vibrate?.(60);
+
+    }else{
+
+        const isMatch =
+        currentWork === code;
+
+        if(isMatch){
+
+            result.innerHTML = `
+                ✅ ${currentWork}
+            `;
+
+            navigator.vibrate?.(60);
+
+        }else{
+
+            result.innerHTML = `
+                ❌ ${currentWork}
+                ≠
+                ${code}
+            `;
+
+            navigator.vibrate?.(
+                [150,80,150]
+            );
+        }
+
+        currentWork = null;
+
+        status.innerHTML =
+        "รอยิงใบงาน";
+    }
+});
+
+/* flash */
+
+document.getElementById("flashBtn")
+.addEventListener("click",async ()=>{
+
+    try{
+
+        if(!streamTrack){
+
+            alert("ยังไม่พบกล้อง");
+
+            return;
+        }
+
+        flashOn = !flashOn;
+
+        await streamTrack
+        .applyConstraints({
+
+            advanced:[
+                {
+                    torch:flashOn
+                }
+            ]
+        });
+
+    }catch(err){
+
+        alert(
+            "มือถือไม่รองรับแฟลช"
+        );
+
+        console.log(err);
+    }
+});
+
+</script>
+
+</body>
+</html>
